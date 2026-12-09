@@ -73,6 +73,52 @@ class HttpTests(CatalogCase):
         status, _, _ = self.request("GET", "/v1/audit?after=1&after=2", PUBLISH_TOKEN)
         self.assertEqual(status, 400)
 
+    def test_shift_summary_and_handover_over_http(self):
+        query, expected = nonempty_example()
+        status, _, observed = self.request(
+            "POST", "/v1/search", VIEW_TOKEN, {"query": query, "observe": True})
+        self.assertEqual(status, 200)
+        status, _, feedback = self.request("POST", "/v1/feedback", VIEW_TOKEN, {
+            "impression_id": observed["impression_id"], "item_id": expected, "event": "selected"})
+        self.assertEqual(status, 200)
+        self.assertTrue(feedback["recorded"])
+
+        status, _, live = self.request("GET", "/v1/shift-summary", VIEW_TOKEN)
+        self.assertEqual(status, 200)
+        self.assertFalse(live["frozen"])
+        self.assertEqual(live["events"]["selected"], 1)
+
+        # viewer 无权交班
+        self.assertEqual(self.request("POST", "/v1/handover", VIEW_TOKEN, {},
+                                      extra={"Idempotency-Key": "denied"})[0], 403)
+        status, headers, closed = self.request(
+            "POST", "/v1/handover", EDIT_TOKEN, {}, extra={"Idempotency-Key": "close-1"})
+        self.assertEqual(status, 200)
+        self.assertTrue(closed["frozen"])
+
+        # 换版不能改写冻结快照
+        staged = self.request("POST", "/v1/stage", EDIT_TOKEN,
+                              {"policy": {"http_shift_marker": True}},
+                              extra={"Idempotency-Key": "stage-1"})[2]
+        self.request("POST", "/v1/publish", PUBLISH_TOKEN,
+                     {"revision": staged["revision"], "expected_generation": self.generation},
+                     extra={"Idempotency-Key": "publish-1"})
+        status, _, reread = self.request("GET", "/v1/shift-summary", VIEW_TOKEN)
+        self.assertEqual(status, 200)
+        self.assertTrue(reread["frozen"])
+        self.assertEqual(reread["checksum"], closed["checksum"])
+        self.assertEqual(reread["events"]["selected"], 1)
+
+        # 同键重放返回同一响应；不同键的重复交班收敛到同一快照
+        replay = self.request("POST", "/v1/handover", EDIT_TOKEN, {},
+                              extra={"Idempotency-Key": "close-1"})
+        self.assertEqual(replay[2]["checksum"], closed["checksum"])
+        again = self.request("POST", "/v1/handover", PUBLISH_TOKEN, {},
+                             extra={"Idempotency-Key": "close-2"})
+        self.assertTrue(again[2]["already_closed"])
+        self.assertEqual(again[2]["checksum"], closed["checksum"])
+        self.assertEqual(self.request("GET", "/v1/shift-summary?date=bad", VIEW_TOKEN)[0], 400)
+
 
 class CliTests(CatalogCase):
     def run_cli(self, *args, input_json=None):
@@ -97,3 +143,30 @@ class CliTests(CatalogCase):
         denied = self.run_cli("--role", "viewer", "audit")
         self.assertEqual(denied.returncode, 2)
         self.assertIn("error", json.loads(denied.stderr))
+
+    def test_cli_handover_freezes_and_shift_summary_rereads(self):
+        self.seed()
+        query, expected = nonempty_example()
+        observed = self.run_cli("--role", "viewer", "--actor", VIEWER.name,
+                                "search", "-", "--observe", input_json=query)
+        impression = json.loads(observed.stdout)["impression_id"]
+        feedback = self.run_cli("--role", "viewer", "--actor", VIEWER.name,
+                                "feedback", "-",
+                                input_json={"impression_id": impression, "item_id": expected,
+                                            "event": "selected"})
+        self.assertEqual(feedback.returncode, 0, feedback.stderr)
+        closed = self.run_cli("handover", "-", "--key", "cli-close", input_json={})
+        self.assertEqual(closed.returncode, 0, closed.stderr)
+        payload = json.loads(closed.stdout)
+        self.assertTrue(payload["frozen"])
+        self.assertEqual(payload["events"]["selected"], 1)
+
+        reread = self.run_cli("shift-summary")
+        self.assertEqual(reread.returncode, 0, reread.stderr)
+        frozen = json.loads(reread.stdout)
+        self.assertTrue(frozen["frozen"])
+        self.assertEqual(frozen["checksum"], payload["checksum"])
+
+        bad = self.run_cli("shift-summary", "--date", "not-a-date")
+        self.assertEqual(bad.returncode, 2)
+        self.assertIn("error", json.loads(bad.stderr))

@@ -51,6 +51,11 @@ def command_handler(args, service, actor):
         return {"events": service.events(actor, args.after)}
     if command == "measurements":
         return service.measurements(actor, args.generation)
+    if command == "shift-summary":
+        return service.shift_summary(actor, args.date)
+    if command == "handover":
+        body = {} if args.input is None else input_file(args.input)
+        return service.handover(actor, body, args.key)
     body = input_file(args.input)
     if command == "search":
         return service.search(actor, body, args.observe)

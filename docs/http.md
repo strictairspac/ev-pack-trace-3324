@@ -9,6 +9,8 @@
 | GET | /v1/profile | 项目场景、查询样例和操作名称 |
 | POST | /v1/search | query 对象和可选 observe 布尔值，记录曝光后返回 impression_id |
 | POST | /v1/feedback | impression_id、item_id、event |
+| POST | /v1/handover | 可选 shift_date（YYYY-MM-DD，缺省为 UTC 当天），冻结当班试车汇总 |
+| GET | /v1/shift-summary | 可选 date；未交班返回实时汇总，已交班返回冻结快照 |
 | GET | /v1/deltas | after、ceiling、limit，游标页只含变更元数据 |
 | GET | /v1/releases | 版本、策略摘要和草稿状态 |
 | POST | /v1/preview | revision、可选 examples 数组 |

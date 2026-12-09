@@ -6,6 +6,23 @@ from app.errors import Unavailable
 from app.schema import SCHEMA, VERSION
 
 
+def _migrate_one_to_two(db):
+    """v1 的 responses 没有 shift_day：按所属曝光的 UTC 日期回填后重建表。"""
+    db.execute("ALTER TABLE responses RENAME TO responses_v1")
+    db.execute(
+        "CREATE TABLE responses ("
+        "impression TEXT NOT NULL REFERENCES impressions(id) ON DELETE CASCADE,"
+        "item TEXT NOT NULL, event TEXT NOT NULL, shift_day TEXT NOT NULL,"
+        "created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
+        "PRIMARY KEY (impression, item, event))")
+    db.execute(
+        "INSERT INTO responses(impression,item,event,shift_day,created) "
+        "SELECT old.impression, old.item, old.event, substr(impressions.created,1,10), old.created "
+        "FROM responses_v1 AS old JOIN impressions ON impressions.id=old.impression")
+    db.execute("DROP TABLE responses_v1")
+    db.execute("CREATE INDEX response_day_event ON responses(shift_day, event)")
+
+
 class Store:
     def __init__(self, path):
         self.path = Path(path)
@@ -24,6 +41,8 @@ class Store:
             if version > VERSION:
                 raise Unavailable("Database was written by a newer version")
             if version != VERSION:
+                if version == 1:
+                    _migrate_one_to_two(db)
                 for statement in SCHEMA.split(";"):
                     if statement.strip():
                         db.execute(statement)

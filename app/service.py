@@ -1,4 +1,4 @@
-from app import deltas, feedback, inventory, journal, observability, policies, release_checks, releases
+from app import deltas, feedback, inventory, journal, observability, policies, release_checks, releases, shifts
 from app.access import Actor
 from app.db import Store
 from app.domain.contracts import COMMANDS, DEMOS, OTHER_POLICY, POLICY, PROFILE, RECORDS
@@ -74,7 +74,40 @@ class CatalogService:
     def add_feedback(self, actor, payload):
         actor.require("feedback")
         with self.store.transaction(write=True) as db:
+            # 去重、归属与“未曝光不可反馈”由 feedback.record 及表约束保证；
+            # 交班后的迟到笔数在读取冻结快照时按差值重算，无需在此维护。
             return feedback.record(db, actor.name, payload)
+
+    def shift_summary(self, actor, day=None):
+        actor.require("search")
+        target_day = shifts.shift_day(day)
+        # 未交班走只读事务，避免与反馈、发布的写事务互相阻塞。
+        with self.store.transaction() as db:
+            frozen = db.execute(
+                "SELECT 1 FROM shift_summaries WHERE shift_date=?", (target_day,)).fetchone()
+            if frozen is None:
+                return shifts.live_summary(db, target_day)
+        # 已交班：一个短写事务把迟到栏对齐到当前反馈数（条件 UPDATE，无变化即空转），
+        # 随后在同一口径下只读回读冻结快照；冻结的四项计数与校验和永不被改写。
+        with self.store.transaction(write=True) as db:
+            shifts.refresh_late_feedback(db, target_day)
+        with self.store.transaction() as db:
+            return shifts.frozen_summary(db, target_day)
+
+    def handover(self, actor, body, key):
+        actor.require("handover")
+        body = object_value(body)
+        target_day = shifts.shift_day(body.get("shift_date"))
+        with self.store.transaction(write=True) as db:
+            def apply():
+                output = shifts.handover(db, actor.name, target_day)
+                current = releases.active(db)
+                journal.append(db, actor.name, "handover",
+                               current["generation"] if current else None,
+                               {"shift_date": target_day, "summary": output})
+                return output
+
+            return journal.once(db, actor.name, key, "handover", body, apply)
 
     def edit(self, actor, action, body, key):
         actor.require("publish" if action in {"publish", "rollback"} else

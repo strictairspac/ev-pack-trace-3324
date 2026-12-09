@@ -32,6 +32,13 @@ python3 -m unittest
 - 暂时退回登记复测，保留可确认的候选。
 - 接收新版摘要并按序列拒收迟到覆盖。
 - 为试车班提供稳定排序。
+- 跨换版、回退统计当班曝光与四项试用回执，交班时冻结汇总，之后的变化不能改写。
+
+规模验证（默认 20 万曝光、60 万反馈，要求交班回读 p95 ≤ 900ms、峰值内存 ≤ 320MiB）：
+
+```sh
+python3 tools/benchmark_shifts.py
+```
 
 ## HTTP 服务
 
@@ -64,7 +71,8 @@ app/                  Python 应用入口、命令和 HTTP 服务
   release_checks.py   样例预演及校验签名
   search.py           请求读取固定代次并分发给领域引擎
   mutations.py        在同一事务内执行领域操作和重新发布
-  feedback.py        曝光与反馈登记
+  feedback.py        曝光与反馈登记（反馈携带服务端派生的班次日期）
+  shifts.py          跨代次当班汇总、交班冻结快照与迟到反馈
   journal.py         幂等回执和审计事件
   domain/            本业务查询、写入规则与演示数据
     contracts.py    项目约定、演示数据和可用操作
@@ -72,6 +80,7 @@ app/                  Python 应用入口、命令和 HTTP 服务
     workflow.py     业务变更校验及生成记录变更
     features.py      查询和写入共用的业务规则
 tests/               unittest 业务规则、并发、发布与端到端测试
+tools/               规模与性能基准（20 万曝光、60 万反馈下的交班回读 SLA）
 examples/            正常查询、异常查询和上线操作 JSON
 docs/                HTTP 合约和发布运行说明
 Dockerfile           固定到 Python 3.11.2 的基础镜像

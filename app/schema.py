@@ -1,4 +1,4 @@
-VERSION = 1
+VERSION = 2
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (
@@ -73,10 +73,30 @@ CREATE TABLE IF NOT EXISTS responses (
     impression TEXT NOT NULL REFERENCES impressions(id) ON DELETE CASCADE,
     item TEXT NOT NULL,
     event TEXT NOT NULL,
+    shift_day TEXT NOT NULL,
     created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (impression, item, event)
 );
 CREATE INDEX IF NOT EXISTS changes_by_document ON changes(document_id, change_no DESC);
 CREATE INDEX IF NOT EXISTS impression_actor ON impressions(actor, generation);
+CREATE INDEX IF NOT EXISTS impression_day ON impressions(substr(created,1,10));
+CREATE INDEX IF NOT EXISTS response_day_event ON responses(shift_day, event);
+CREATE TABLE IF NOT EXISTS shift_summaries (
+    shift_date TEXT PRIMARY KEY CHECK(length(shift_date)=10),
+    impressions INTEGER NOT NULL,
+    item_exposures INTEGER NOT NULL,
+    distinct_exposed_items INTEGER NOT NULL,
+    nonempty_impressions INTEGER NOT NULL,
+    selected INTEGER NOT NULL,
+    completed INTEGER NOT NULL,
+    rejected INTEGER NOT NULL,
+    opened INTEGER NOT NULL,
+    generations TEXT NOT NULL,
+    responses_total INTEGER NOT NULL,
+    late_feedback INTEGER NOT NULL,
+    checksum TEXT NOT NULL,
+    actor TEXT NOT NULL,
+    created TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 CREATE INDEX IF NOT EXISTS journal_generation ON journal(generation, event DESC);
 """

@@ -28,8 +28,10 @@ def record(db, actor, payload):
         raise Forbidden("Impression belongs to a different actor")
     if item not in load(row["ids"]):
         raise BusinessError("Item was absent from the recorded response")
-    saved = db.execute("INSERT OR IGNORE INTO responses(impression,item,event) VALUES (?,?,?)",
-                       (key, item, event)).rowcount == 1
+    shift_day = row["created"][:10]
+    saved = db.execute(
+        "INSERT OR IGNORE INTO responses(impression,item,event,shift_day) VALUES (?,?,?,?)",
+        (key, item, event, shift_day)).rowcount == 1
     return {"impression_id": key, "item_id": item, "event": event,
             "generation": row["generation"], "recorded": saved}
 
