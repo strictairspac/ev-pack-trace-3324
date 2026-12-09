@@ -1,0 +1,17 @@
+{
+  "command": "record_inspection",
+  "expected_generation": 1,
+  "payload": {
+    "id": "EV-PEAR",
+    "revision": 1,
+    "received_at": 160,
+    "reading": {
+      "schema": 2,
+      "sequence": 13,
+      "captured": 155,
+      "capacity_ratio": "0.81",
+      "points": 22,
+      "station": "north"
+    }
+  }
+}
